@@ -1,0 +1,243 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Змейка</title>
+<meta name="claude:search" content="Классическая игра «Змейка» для телефона и компьютера. Нужно собирать еду, расти и не врезаться в стены и в себя. Управление свайпами, кнопками на экране или стрелками. Светлая и тёмная тема, рекорд сохраняется в браузере. Похожа на Snake с кнопочных телефонов.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;500&display=swap">
+<style>
+  /* Layout: one centered column — header, square board, d-pad. Graph-paper board, teal snake, coral food. */
+  :root {
+    --bg: #e9eef1;
+    --panel: #f7f9fa;
+    --fg: #17222b;
+    --muted: #5d6b76;
+    --grid-a: #dfe7eb;
+    --grid-b: #e9eff2;
+    --snake: #12907f;
+    --snake-head: #0b6b5e;
+    --food: #e0533d;
+    --line: #c9d4da;
+    --btn: #ffffff;
+    --font-display: "Space Grotesk", system-ui, sans-serif;
+    --font-body: "Inter", system-ui, sans-serif;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #11171c; --panel: #1a2229; --fg: #e6edf1; --muted: #8e9ea9;
+      --grid-a: #1f2a32; --grid-b: #1a242b; --snake: #35c4ae; --snake-head: #7ee3d0;
+      --food: #ff7a62; --line: #2c3a44; --btn: #222d36; color-scheme: dark;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #11171c; --panel: #1a2229; --fg: #e6edf1; --muted: #8e9ea9;
+    --grid-a: #1f2a32; --grid-b: #1a242b; --snake: #35c4ae; --snake-head: #7ee3d0;
+    --food: #ff7a62; --line: #2c3a44; --btn: #222d36; color-scheme: dark;
+  }
+  body {
+    background: var(--bg); color: var(--fg); font-family: var(--font-body);
+    padding-block: 16px;
+    padding-left: max(16px, env(safe-area-inset-left, 0px));
+    padding-right: max(16px, env(safe-area-inset-right, 0px));
+  }
+  .wrap { max-width: 420px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; }
+  header { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; }
+  h1 { font-family: var(--font-display); font-size: 1.9rem; line-height: 1; margin: 0; letter-spacing: -0.02em; text-wrap: balance; }
+  .scores { display: flex; gap: 18px; }
+  .score { display: flex; flex-direction: column; align-items: flex-end; }
+  .score span { font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); }
+  .score b { font-family: var(--font-display); font-size: 1.5rem; font-variant-numeric: tabular-nums; line-height: 1.1; }
+  .board { position: relative; border: 2px solid var(--line); border-radius: 6px; overflow: hidden; background: var(--panel); touch-action: none; }
+  canvas { display: block; width: 100%; height: auto; aspect-ratio: 1; }
+  .overlay {
+    position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 10px; text-align: center; padding: 20px; background: color-mix(in srgb, var(--bg) 82%, transparent);
+  }
+  .overlay h2 { font-family: var(--font-display); font-size: 1.5rem; margin: 0; }
+  .overlay p { margin: 0; color: var(--muted); font-size: 0.9rem; max-width: 26ch; }
+  .go { font-family: var(--font-display); font-weight: 700; font-size: 1rem; background: var(--snake); color: #fff; border: 0; border-radius: 6px; padding: 12px 26px; cursor: pointer; }
+  :root[data-theme="dark"] .go { color: #08201b; }
+  @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .go { color: #08201b; } }
+  .go:focus-visible, .pad button:focus-visible { outline: 3px solid var(--food); outline-offset: 2px; }
+  .pad { display: grid; grid-template-columns: repeat(3, 1fr); grid-template-rows: repeat(2, 56px); gap: 8px; max-width: 220px; width: 100%; margin: 0 auto; }
+  .pad button { background: var(--btn); color: var(--fg); border: 1px solid var(--line); border-radius: 8px; font-size: 1.3rem; cursor: pointer; touch-action: manipulation; }
+  .pad button:active { background: var(--snake); color: #fff; }
+  .pad .up { grid-column: 2; grid-row: 1; }
+  .pad .left { grid-column: 1; grid-row: 2; }
+  .pad .down { grid-column: 2; grid-row: 2; }
+  .pad .right { grid-column: 3; grid-row: 2; }
+  .hint { margin: 0; text-align: center; font-size: 0.8rem; color: var(--muted); }
+  [hidden] { display: none !important; }
+  html, body { margin: 0; } body { font-size: 14px; }
+</style>
+</head>
+<body>
+
+
+<div class="wrap">
+  <header>
+    <h1>Змейка</h1>
+    <div class="scores">
+      <div class="score"><span>Счёт</span><b id="score">0</b></div>
+      <div class="score"><span>Рекорд</span><b id="best">0</b></div>
+    </div>
+  </header>
+
+  <div class="board" id="board">
+    <canvas id="cv" width="600" height="600" aria-label="Игровое поле"></canvas>
+    <div class="overlay" id="overlay">
+      <h2 id="ovTitle">Готовы?</h2>
+      <p id="ovText">Свайпайте по полю или жмите кнопки, чтобы повернуть.</p>
+      <button class="go" id="go" type="button">Играть</button>
+    </div>
+  </div>
+
+  <div class="pad" aria-label="Управление">
+    <button class="up" type="button" data-d="up" aria-label="Вверх">↑</button>
+    <button class="left" type="button" data-d="left" aria-label="Влево">←</button>
+    <button class="down" type="button" data-d="down" aria-label="Вниз">↓</button>
+    <button class="right" type="button" data-d="right" aria-label="Вправо">→</button>
+  </div>
+  <p class="hint">На компьютере: стрелки или WASD, пробел для паузы.</p>
+</div>
+
+<script>
+(function () {
+  var N = 15, cv = document.getElementById('cv'), ctx = cv.getContext('2d'), S = cv.width / N;
+  var scoreEl = document.getElementById('score'), bestEl = document.getElementById('best');
+  var overlay = document.getElementById('overlay'), ovTitle = document.getElementById('ovTitle');
+  var ovText = document.getElementById('ovText'), goBtn = document.getElementById('go');
+  var DIRS = { up: [0, -1], down: [0, 1], left: [-1, 0], right: [1, 0] };
+  var snake, dir, queue, food, score, best = 0, timer = null, running = false;
+
+  try { best = parseInt(localStorage.getItem('zmeyka-best') || '0', 10) || 0; } catch (e) {}
+  bestEl.textContent = best;
+
+  function css(n) { return getComputedStyle(document.documentElement).getPropertyValue(n).trim(); }
+
+  function reset() {
+    snake = [[7, 7], [6, 7], [5, 7]];
+    dir = DIRS.right; queue = []; score = 0; scoreEl.textContent = 0;
+    placeFood(); draw();
+  }
+
+  function placeFood() {
+    var free = [];
+    for (var x = 0; x < N; x++) for (var y = 0; y < N; y++) {
+      if (!snake.some(function (s) { return s[0] === x && s[1] === y; })) free.push([x, y]);
+    }
+    food = free.length ? free[Math.floor(Math.random() * free.length)] : null;
+  }
+
+  function speed() { return Math.max(70, 150 - Math.floor(score / 3) * 6); }
+
+  function schedule() { clearTimeout(timer); timer = setTimeout(tick, speed()); }
+
+  function start() {
+    reset(); running = true; overlay.hidden = true; schedule();
+  }
+
+  function end() {
+    running = false; clearTimeout(timer);
+    if (score > best) {
+      best = score; bestEl.textContent = best;
+      try { localStorage.setItem('zmeyka-best', String(best)); } catch (e) {}
+    }
+    ovTitle.textContent = 'Конец игры';
+    ovText.textContent = 'Съедено: ' + score + (score && score === best ? '. Это новый рекорд!' : '. Рекорд: ' + best + '.');
+    goBtn.textContent = 'Ещё раз';
+    overlay.hidden = false;
+  }
+
+  function pause() {
+    if (!running) return;
+    running = false; clearTimeout(timer);
+    ovTitle.textContent = 'Пауза'; ovText.textContent = 'Нажмите, чтобы продолжить.';
+    goBtn.textContent = 'Дальше'; goBtn.dataset.resume = '1'; overlay.hidden = false;
+  }
+
+  function tick() {
+    if (!running) return;
+    if (queue.length) {
+      var nd = queue.shift();
+      if (nd[0] !== -dir[0] || nd[1] !== -dir[1]) dir = nd;
+    }
+    var head = [snake[0][0] + dir[0], snake[0][1] + dir[1]];
+    var eating = food && head[0] === food[0] && head[1] === food[1];
+    var body = eating ? snake : snake.slice(0, -1);
+    var hit = head[0] < 0 || head[1] < 0 || head[0] >= N || head[1] >= N ||
+      body.some(function (s) { return s[0] === head[0] && s[1] === head[1]; });
+    if (hit) { draw(); end(); return; }
+    snake.unshift(head);
+    if (eating) { score++; scoreEl.textContent = score; placeFood(); } else { snake.pop(); }
+    draw(); schedule();
+  }
+
+  function turn(name) {
+    var d = DIRS[name]; if (!d) return;
+    var last = queue.length ? queue[queue.length - 1] : dir;
+    if (d[0] === last[0] && d[1] === last[1]) return;
+    if (d[0] === -last[0] && d[1] === -last[1]) return;
+    if (queue.length < 3) queue.push(d);
+  }
+
+  function rr(x, y, w, h, r) {
+    ctx.beginPath();
+    ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r);
+    ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath();
+  }
+
+  function draw() {
+    var a = css('--grid-a'), b = css('--grid-b');
+    for (var x = 0; x < N; x++) for (var y = 0; y < N; y++) {
+      ctx.fillStyle = (x + y) % 2 ? a : b; ctx.fillRect(x * S, y * S, S, S);
+    }
+    if (food) {
+      ctx.fillStyle = css('--food'); ctx.beginPath();
+      ctx.arc(food[0] * S + S / 2, food[1] * S + S / 2, S * 0.32, 0, Math.PI * 2); ctx.fill();
+    }
+    var pad = S * 0.08;
+    for (var i = snake.length - 1; i >= 0; i--) {
+      ctx.fillStyle = i === 0 ? css('--snake-head') : css('--snake');
+      rr(snake[i][0] * S + pad, snake[i][1] * S + pad, S - pad * 2, S - pad * 2, S * 0.28); ctx.fill();
+    }
+    var h = snake[0], ex = dir[0], ey = dir[1], cx = h[0] * S + S / 2, cy = h[1] * S + S / 2;
+    ctx.fillStyle = css('--bg');
+    [[-1, 1], [1, 1]].forEach(function (o) {
+      var px = ex !== 0 ? 0.22 * ex : o[0] * 0.22, py = ey !== 0 ? 0.22 * ey : 0;
+      var sx = ex !== 0 ? 0 : o[0] * 0.2, sy = ex !== 0 ? o[0] * 0.2 : 0;
+      ctx.beginPath(); ctx.arc(cx + (px + sx) * S, cy + (py + sy) * S, S * 0.08, 0, Math.PI * 2); ctx.fill();
+    });
+  }
+
+  goBtn.addEventListener('click', function () {
+    if (goBtn.dataset.resume) { delete goBtn.dataset.resume; running = true; overlay.hidden = true; schedule(); }
+    else start();
+  });
+
+  document.querySelectorAll('.pad button').forEach(function (b) {
+    b.addEventListener('click', function () { turn(b.dataset.d); });
+  });
+
+  var keys = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right', w: 'up', s: 'down', a: 'left', d: 'right', W: 'up', S: 'down', A: 'left', D: 'right' };
+  document.addEventListener('keydown', function (e) {
+    if (keys[e.key]) { e.preventDefault(); if (running) turn(keys[e.key]); }
+    else if (e.key === ' ') { e.preventDefault(); if (running) pause(); else if (!overlay.hidden) goBtn.click(); }
+  });
+
+  var tx = 0, ty = 0, board = document.getElementById('board');
+  board.addEventListener('touchstart', function (e) { var t = e.touches[0]; tx = t.clientX; ty = t.clientY; }, { passive: true });
+  board.addEventListener('touchend', function (e) {
+    if (!running) return;
+    var t = e.changedTouches[0], dx = t.clientX - tx, dy = t.clientY - ty;
+    if (Math.max(Math.abs(dx), Math.abs(dy)) < 20) return;
+    turn(Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'right' : 'left') : (dy > 0 ? 'down' : 'up'));
+  }, { passive: true });
+
+  reset();
+})();
+</script>
+
+</body>
+</html>
